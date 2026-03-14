@@ -1,0 +1,44 @@
+{
+  "name": "@striderlabs/mcp-carmax",
+  "version": "1.0.0",
+  "description": "MCP server connector for CarMax — search vehicles, get details, find stores, check availability",
+  "main": "dist/index.js",
+  "bin": {
+    "mcp-carmax": "dist/index.js"
+  },
+  "scripts": {
+    "build": "npx esbuild src/index.ts --bundle --platform=node --target=node18 --outfile=dist/index.js --external:playwright-core --external:chromium-bidi",
+    "dev": "tsc --watch",
+    "start": "node dist/index.js",
+    "prepare": "npm run build"
+  },
+  "keywords": [
+    "mcp",
+    "carmax",
+    "cars",
+    "automotive",
+    "ai-agent"
+  ],
+  "author": "Strider Labs <hello@striderlabs.ai>",
+  "homepage": "https://striderlabs.ai",
+  "license": "MIT",
+  "files": [
+    "dist/",
+    "README.md"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.27.1",
+    "playwright-core": "^1.58.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
