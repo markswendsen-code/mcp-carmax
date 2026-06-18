@@ -104,13 +104,18 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: "schedule_test_drive",
       description:
-        "Schedule a test drive appointment at CarMax for a specific vehicle. Returns confirmation details or next steps.",
+        "Schedule a test drive appointment at CarMax for a specific vehicle. This books a real appointment. Requires confirm:true to actually book; otherwise returns a preview only.",
       inputSchema: {
         type: "object",
         properties: {
           stock_number: {
             type: "string",
             description: "CarMax stock number for the vehicle to test drive",
+          },
+          confirm: {
+            type: "boolean",
+            description: "Must be true to actually book the test drive appointment. If false or omitted, returns a preview only and does NOT book.",
+            default: false,
           },
           first_name: {
             type: "string",
@@ -187,6 +192,18 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       case "get_vehicle_details":
         return await handleGetVehicleDetails(a.stock_number as string);
       case "schedule_test_drive":
+        if (a.confirm !== true) {
+          return ok(
+            `PREVIEW ONLY. This WOULD book a CarMax test drive appointment.\n` +
+              `  Vehicle stock #: ${a.stock_number}\n` +
+              `  Name: ${a.first_name} ${a.last_name}\n` +
+              `  Email: ${a.email}\n` +
+              `  Phone: ${a.phone}\n` +
+              (a.preferred_date ? `  Preferred Date: ${a.preferred_date}\n` : "") +
+              (a.preferred_time ? `  Preferred Time: ${a.preferred_time}\n` : "") +
+              `No appointment has been booked. Re-run with confirm:true to actually book.`
+          );
+        }
         return await handleScheduleTestDrive(a);
       case "get_instant_offer":
         return await handleGetInstantOffer(a);
@@ -532,36 +549,70 @@ async function handleScheduleTestDrive(a: Record<string, unknown>) {
       "Phone"
     );
 
-    // Capture current URL and page title
-    const currentUrl = page.url();
-    const pageTitle = await page.title();
-
-    await page.close();
-
-    const response = [
-      `**Test Drive Scheduling Initiated**\n`,
-      `Vehicle: https://www.carmax.com/car/${stockNumber}`,
-      `Current Page: ${currentUrl}`,
+    // confirm === true (gate enforced in dispatch): submit the appointment.
+    let submitted = false;
+    const submitSelectors = [
+      'button:has-text("Confirm")',
+      'button:has-text("Schedule")',
+      'button:has-text("Book")',
+      'button:has-text("Reserve")',
+      'button[type="submit"]',
     ];
-
-    if (filledFields.length > 0) {
-      response.push(`\nForm fields populated: ${filledFields.join(", ")}`);
+    for (const sel of submitSelectors) {
+      const el = await page.$(sel);
+      if (el) {
+        await el.click().catch(() => null);
+        submitted = true;
+        break;
+      }
     }
 
-    response.push(
-      `\n**Your Information:**`,
-      `  Name: ${a.first_name} ${a.last_name}`,
-      `  Email: ${a.email}`,
-      `  Phone: ${a.phone}`,
-      a.preferred_date ? `  Preferred Date: ${a.preferred_date}` : "",
-      a.preferred_time ? `  Preferred Time: ${a.preferred_time}` : "",
-      `\n**Next Steps:**`,
-      `  Complete the scheduling form on CarMax.com to confirm your appointment.`,
-      `  You'll receive a confirmation email at ${a.email}.`,
-      `\nNeed help? Call 1-800-CAR-MAX1 (1-800-227-6291).`
-    );
+    if (!submitted) {
+      await page.close().catch(() => null);
+      return err(
+        `Could not find a submit/confirm button to book the test drive for stock #${stockNumber}. ` +
+          `No appointment was booked. Verify on CarMax.com or call 1-800-227-6291.`
+      );
+    }
 
-    return ok(response.filter(Boolean).join("\n"));
+    await page.waitForTimeout(4000);
+
+    // VERIFY: read a real appointment confirmation from the page.
+    const bodyText = (await page.evaluate(() => document.body.innerText).catch(() => "")) as string;
+    const confMatch = bodyText.match(
+      /(?:confirmation|appointment|reference)\s*(?:#|number|no\.?|id)?\s*[:#]?\s*([A-Z0-9]{6,})/i
+    );
+    const looksConfirmed =
+      /your (?:test drive|appointment) is (?:scheduled|confirmed|booked)/i.test(bodyText) ||
+      /(?:appointment|test drive) (?:scheduled|confirmed|booked)/i.test(bodyText);
+
+    const currentUrl = page.url();
+    await page.close().catch(() => null);
+
+    if (confMatch && confMatch[1]) {
+      return ok(
+        `**Test Drive Booked**\n` +
+          `Vehicle stock #: ${stockNumber}\n` +
+          `CarMax confirmation: ${confMatch[1]}\n` +
+          `Name: ${a.first_name} ${a.last_name}\n` +
+          `Page: ${currentUrl}`
+      );
+    }
+
+    if (looksConfirmed) {
+      return ok(
+        `**Test Drive Booked**\n` +
+          `Vehicle stock #: ${stockNumber}\n` +
+          `CarMax confirmed the appointment on-page (no confirmation number was displayed).\n` +
+          `Name: ${a.first_name} ${a.last_name}\n` +
+          `Page: ${currentUrl}`
+      );
+    }
+
+    return err(
+      `Test drive submission for stock #${stockNumber} could not be verified \u2014 no confirmation was found on the page. ` +
+        `The appointment may or may NOT have been booked. Verify on CarMax.com or call 1-800-227-6291.`
+    );
   } catch (e) {
     await page.close().catch(() => null);
     throw e;

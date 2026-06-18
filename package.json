@@ -1,6 +1,6 @@
 {
   "name": "@striderlabs/mcp-carmax",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "MCP server connector for CarMax — search vehicles, get details, find stores, check availability",
   "main": "dist/index.js",
   "bin": {
